@@ -15,6 +15,7 @@ struct Assets {
 	Font fnt {};
 	float sz { 22.0f };
 	float fwidth {};
+	Texture tex[2 * 3] {};
 };
 
 template <typename... T>
@@ -108,7 +109,7 @@ void GuiMainDrawLine(UiCtx& ctx, Assets& asst, Dim d, int y, int icode)
 		GuiPrintf(asst, d, xCode + sz, y, GREEN, " ; %s", o.comment.c_str());
 }
 
-void GuiMainDraw(UiCtx& ctx, Assets& asst, Dim d, int reserved)
+void GuiMainDraw(UiCtx& ctx, Assets& asst, Dim d, int reserved, const std::array<std::string, Action::Count>& keyNames)
 {
 	ctx.actions.clear();
 	const auto* current = ctx.loc.s < ctx.l.size() ? &ctx.l[ctx.loc.s] : nullptr;
@@ -132,8 +133,13 @@ void GuiMainDraw(UiCtx& ctx, Assets& asst, Dim d, int reserved)
 		DrawRectangleRec({ 0, (d.rows - 1) * asst.sz, float(d.w), asst.sz }, BLUE);
 		int x = GuiPrintf(asst, d, 0, count - 1, WHITE, "%s", "status");
 		for (const auto& a : ctx.actions) {
-			x += GuiPrintf(asst, d, x, count - 1, WHITE, " | %s", actionLabels[std::get<0>(a)]);
+			const auto action = std::get<0>(a);
+			x += GuiPrintf(asst, d, x, count - 1, WHITE, " | %s : %s", keyNames[action].c_str(), actionLabels[action]);
 		}
+	}
+
+	for (int i = 0; i < 6; ++i) {
+		DrawTexture(asst.tex[i], d.w - 32, 100 + 32 * i, WHITE);
 	}
 }
 
@@ -147,20 +153,53 @@ void Gui(const UiCtxParams& params)
 	asst.fnt = LoadFontEx("ProggyClean.ttf", 22, nullptr, 0);
 	asst.fwidth = MeasureTextEx(asst.fnt, "w", 22, 0).x;
 
-	const std::map<KeyboardKey, Action> actionMap = {
-		{ KEY_UP, Action::MoveUp },
-		{ KEY_DOWN, Action::MoveDown },
-		{ KEY_LEFT, Action::PageUp },
-		{ KEY_RIGHT, Action::PageDown },
-		{ KEY_KP_ADD, Action::SkExpand },
-		{ KEY_KP_SUBTRACT, Action::SkShrink },
-		{ KEY_S, Action::SkShiftRight },
-		//{ 'S', Action::SkShiftLeft },
-		{ KEY_X, Action::SkRemove },
-		{ KEY_C, Action::SkAdd },
-		{ KEY_U, Action::Undo },
-		//{ 'U', Action::Redo },
+	for (int i = 0; i < 2; ++i) {
+		const auto sz = 8 * (1 + i);
+		Image img = GenImageColor(sz, sz, WHITE);
+		for (int j = 0; j < 3; ++j) {
+			asst.tex[i * 3 + j] = LoadTextureFromImage(img);
+		}
+		UnloadImage(img);
+	}
+
+	using Key = std::pair<KeyboardKey, bool>;
+
+	auto GetKeyLabel = [](Key key) -> std::string {
+		if (key.first >= KEY_A && key.first <= KEY_Z) {
+			const char b = key.second ? 'A' : 'a';
+			const char c = b + (int(key.first) - int(KEY_A));
+			return std::string(1, c);
+		}
+		switch (key.first) {
+		case KEY_KP_ADD:
+			return "+";
+		case KEY_KP_SUBTRACT:
+			return "-";
+		default:
+			break;
+		}
+		return "";
 	};
+
+	const std::map<Key, Action> actionMap = {
+		{ { KEY_UP, false }, Action::MoveUp },
+		{ { KEY_DOWN, false }, Action::MoveDown },
+		{ { KEY_LEFT, false }, Action::PageUp },
+		{ { KEY_RIGHT, false }, Action::PageDown },
+		{ { KEY_KP_ADD, false }, Action::SkExpand },
+		{ { KEY_KP_SUBTRACT, false }, Action::SkShrink },
+		{ { KEY_S, false }, Action::SkShiftRight },
+		{ { KEY_S, true }, Action::SkShiftLeft },
+		{ { KEY_X, false }, Action::SkRemove },
+		{ { KEY_C, false }, Action::SkAdd },
+		{ { KEY_U, false }, Action::Undo },
+		{ { KEY_U, true }, Action::Redo },
+	};
+
+	std::array<std::string, Action::Count> actionKeys;
+	for (const auto& [key, action] : actionMap) {
+		actionKeys[action] = GetKeyLabel(key);
+	}
 
 	std::sort(ctx.meta.skips.begin(), ctx.meta.skips.end());
 
@@ -175,8 +214,11 @@ void Gui(const UiCtxParams& params)
 		const int r = 0;
 		const auto rh = size_t(d.rows - 3 - r);
 		std::optional<Action> action {};
+		const bool shiftDown = IsKeyDown(KEY_LEFT_SHIFT);
 		for (const auto& [key, act] : actionMap) {
-			if (IsKeyPressed(key) || IsKeyPressedRepeat(key)) {
+			if (key.second != shiftDown)
+				continue;
+			if (IsKeyPressed(key.first) || IsKeyPressedRepeat(key.first)) {
 				action = act;
 				break;
 			}
@@ -199,7 +241,7 @@ void Gui(const UiCtxParams& params)
 		}
 		BeginDrawing();
 		ClearBackground(clearColor);
-		GuiMainDraw(ctx, asst, d, r);
+		GuiMainDraw(ctx, asst, d, r, actionKeys);
 		EndDrawing();
 	}
 	CloseWindow();
