@@ -2,6 +2,7 @@
 #include "ui.hpp"
 
 #include <chrono>
+#include <regex>
 
 #include <boost/asio.hpp>
 #include <boost/asio/streambuf.hpp>
@@ -10,7 +11,7 @@
 UiCtx::UiCtx(const UiCtxParams& params)
 	: binFilename(params.binFilename)
 	, workFilename(params.workFilename)
-	, ra(params.ra)
+	, refAddress(params.startRefAddress)
 	, content(params.content)
 	, meta(params.meta)
 {
@@ -36,12 +37,16 @@ void LoadCode::dumpStr(const Ctx& ctx, DumpParams p, const char* const str) cons
 std::vector<std::string> RunNasm()
 {
 	std::vector<std::string> r;
+
 #if 1
-	FILE* in = popen("nasm gsgsgsgsgsg.asm -o gsgsgsgsgsg.com", "r");
+	FILE* in = popen("nasm gsgsgsgsgsg.asm -o gsgsgsgsgsg.com 2>&1", "r");
 	if (in != nullptr) {
 		char line[1024];
 		while (fgets(line, sizeof(line), in) != nullptr) {
-			r.push_back(line);
+			std::string l = line;
+			if (!l.empty() && l.back() == '\n')
+				l.resize(l.size() - 1);
+			r.push_back(std::move(l));
 		}
 		pclose(in);
 	} else {
@@ -62,13 +67,27 @@ std::vector<std::string> RunNasm()
 	// std::string line;
 	// asio::read_until(proc, asio::dynamic_buffer(line), '\n');
 #endif
+
+#if 0
+	const std::regex re(R"([a-z\.]+:(\d+): error:.*)");
+	for (const auto& l : r) {
+		std::smatch m;
+		if (std::regex_match(l, m, re)) {
+			const auto& e = m[1].str();
+			printf("Err: %s -> '%s'\n", l.c_str(), e.c_str());
+		} else {
+			printf("Ok: %s\n", l.c_str());
+		}
+	}
+#endif
+
 	return r;
 }
 
-void CheckRecompile(UiCtx& ctx)
+bool CheckRecompile(UiCtx& ctx)
 {
 	if (!ctx.dirty)
-		return;
+		return false;
 	ctx.dirty = false;
 
 	ctx.header.clear();
@@ -87,16 +106,16 @@ void CheckRecompile(UiCtx& ctx)
 	JumpFlagsMap jumpLabels;
 	{
 		AnalyzeLabels anLbl { existingLabels, jumpLabels };
-		prc.loop(ctx.ra, ctx.content, ctx.meta, anLbl);
+		prc.loop(ctx.refAddress, ctx.content, ctx.meta, anLbl);
 	}
 	ctx.l.clear();
 	LoadCode load { existingLabels, jumpLabels, ctx.l };
-	prc.loop(ctx.ra, ctx.content, ctx.meta, load);
+	prc.loop(ctx.refAddress, ctx.content, ctx.meta, load);
 
 	q("load");
 
 	FILE* out = fopen("gsgsgsgsgsg.asm", "w");
-	fprintf(out, "section .foo vstart=0x%04lX\n", ctx.ra);
+	fprintf(out, "section .foo vstart=0x%04lX\n", ctx.refAddress);
 	for (const auto& i : ctx.l) {
 		if (!i.label.empty())
 			fprintf(out, "%s: ", i.label.c_str());
@@ -115,7 +134,7 @@ void CheckRecompile(UiCtx& ctx)
 	ctx.rebuild = ReadFile("gsgsgsgsgsg.com");
 	for (auto& i : ctx.l) {
 		bool equal = true;
-		for (auto j = i.ra - ctx.ra; equal && j < i.ra - ctx.ra + i.sz; ++j) {
+		for (auto j = i.ra - ctx.refAddress; equal && j < i.ra - ctx.refAddress + i.sz; ++j) {
 			if (j >= ctx.rebuild.size() || ctx.content[j] != ctx.rebuild[j])
 				equal = false;
 		}
@@ -126,11 +145,13 @@ void CheckRecompile(UiCtx& ctx)
 	}
 
 	q("cmp");
+
+	return true;
 }
 
 std::optional<size_t> GetNearestSkipIndex(UiCtx& ctx, ZyanU64 ra)
 {
-	const std::pair<size_t, size_t> pos { ra - ctx.ra, 0 };
+	const std::pair<size_t, size_t> pos { ra - ctx.refAddress, 0 };
 	auto its = std::lower_bound(ctx.meta.skips.begin(), ctx.meta.skips.end(), pos);
 	if (its == ctx.meta.skips.end())
 		return std::nullopt;
@@ -139,7 +160,7 @@ std::optional<size_t> GetNearestSkipIndex(UiCtx& ctx, ZyanU64 ra)
 
 std::optional<size_t> GetSkipIndex(UiCtx& ctx, ZyanU64 ra)
 {
-	const std::pair<size_t, size_t> pos { ra - ctx.ra, 0 };
+	const std::pair<size_t, size_t> pos { ra - ctx.refAddress, 0 };
 	auto its = std::lower_bound(ctx.meta.skips.begin(), ctx.meta.skips.end(), pos);
 	if (its == ctx.meta.skips.end())
 		return std::nullopt;
@@ -267,7 +288,7 @@ std::string SetActions(UiCtx& ctx, const Item* current)
 		if (current->jump)
 			status += " ref to 0x" + Fmt<16>("%04X", *current->jump);
 		{
-			std::pair<size_t, size_t> nskip { current->ra - ctx.ra, 1 };
+			std::pair<size_t, size_t> nskip { current->ra - ctx.refAddress, 1 };
 			ctx.actions.push_back({ Action::SkAdd, [=, loc = ctx.loc](bool d, UiCtx& ctx) {
 									   ctx.loc = loc;
 									   if (d)

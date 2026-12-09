@@ -85,7 +85,7 @@ struct GenerateAsmColor : Dumper {
 	{
 		ru::put(ru::Reset);
 	}
-	virtual void dumpStr(const Ctx& ctx, DumpParams p, const char* const str) const override
+	virtual void dumpStr(const Ctx&, DumpParams p, const char* const str) const override
 	{
 		ru::put(ru::FgGreen);
 		if (p.label != nullptr)
@@ -95,18 +95,6 @@ struct GenerateAsmColor : Dumper {
 		if (p.comment) {
 			ru::put(ru::FgCyan);
 			fprintf(outFile, " ; %s", p.comment);
-		} else {
-			if (p.sz > 0) {
-				ru::put(ru::FgCyan);
-				if (p.sz < 8) {
-					fprintf(outFile, " ; ");
-					for (ZyanUSize i = 0; i < p.sz; ++i)
-						fprintf(outFile, "%02X", ctx.data[i]);
-				} else {
-					fprintf(outFile, " ; %lu bytes", p.sz);
-				}
-				fprintf(outFile, " at %lu / 0x%0lX", ctx.offset, ctx.offset);
-			}
 		}
 		fprintf(outFile, "\n");
 	}
@@ -119,24 +107,13 @@ struct GenerateAsmNoColor : Dumper {
 		, outFile(o)
 	{
 	}
-	virtual void dumpStr(const Ctx& ctx, DumpParams p, const char* const str) const override
+	virtual void dumpStr(const Ctx&, DumpParams p, const char* const str) const override
 	{
 		if (p.label != nullptr)
 			fprintf(outFile, "%s:\n", p.label);
 		fprintf(outFile, "  %s", str);
 		if (p.comment) {
 			fprintf(outFile, " ; %s", p.comment);
-		} else {
-			if (p.sz > 0) {
-				if (p.sz < 8) {
-					fprintf(outFile, " ; ");
-					for (ZyanUSize i = 0; i < p.sz; ++i)
-						fprintf(outFile, "%02X", ctx.data[i]);
-				} else {
-					fprintf(outFile, " ; %lu bytes", p.sz);
-				}
-				fprintf(outFile, " at %lu / 0x%0lX", ctx.offset, ctx.offset);
-			}
 		}
 		fprintf(outFile, "\n");
 	}
@@ -283,6 +260,7 @@ int main(int ac, char** av)
 #endif
 
 	const ZyanU64 ra = 0x100;
+	//const ZyanU64 ra = 0x0;
 
 	// run main loop
 #if ENABLE_TUI

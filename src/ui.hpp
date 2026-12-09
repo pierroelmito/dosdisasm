@@ -75,11 +75,14 @@ struct UiCtx {
 	using As = ActionStack<UiCtx&>;
 	As as {};
 
+	UiState state { UiState::Code };
+	std::string line;
+
 	std::string binFilename {};
 	std::string workFilename {};
 	std::vector<std::string> header {};
 
-	const ZyanU64 ra {};
+	ZyanU64 refAddress {};
 	const Content& content;
 	Content rebuild;
 	MetaData meta;
@@ -95,7 +98,7 @@ struct UiCtx {
 	std::vector<std::string> nasmErrors {};
 };
 
-void CheckRecompile(UiCtx& ctx);
+bool CheckRecompile(UiCtx& ctx);
 
 std::optional<size_t> GetNearestSkipIndex(UiCtx& ctx, ZyanU64 ra);
 std::optional<size_t> GetSkipIndex(UiCtx& ctx, ZyanU64 ra);

@@ -49,7 +49,7 @@ void TuiMainDrawLine(UiCtx& ctx, ru::Vec, std::string& spaces, int icode)
 	const int maxSz = 6;
 	int lsz = ru::fmt(col, "%04X ", o.ra);
 	ru::put(ru::FgLightMagenta);
-	const auto* start = &ctx.content[o.ra - ctx.ra];
+	const auto* start = &ctx.content[o.ra - ctx.refAddress];
 	if (o.sz > maxSz) {
 		lsz += ru::put("...          ");
 	} else {
@@ -67,8 +67,8 @@ void TuiMainDrawLine(UiCtx& ctx, ru::Vec, std::string& spaces, int icode)
 		lsz += ru::put("...          ");
 	} else {
 		for (int i = 0; i < maxSz; ++i) {
-			if (i < int(o.sz) && o.ra - ctx.ra + i < ctx.rebuild.size()) {
-				const auto b = ctx.rebuild[o.ra - ctx.ra + i];
+			if (i < int(o.sz) && o.ra - ctx.refAddress + i < ctx.rebuild.size()) {
+				const auto b = ctx.rebuild[o.ra - ctx.refAddress + i];
 				const bool same = start[i] == b;
 				ru::put(same ? ru::FgLightGreen : ru::FgLightRed);
 				lsz += ru::fmt("%02X", b);

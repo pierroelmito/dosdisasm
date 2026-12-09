@@ -43,6 +43,11 @@ struct Cb {
 	virtual void onIns(const Ctx&, const ZydisDisassembledInstruction& /*instruction*/) const { }
 };
 
+enum class UiState {
+	Code,
+	Edit,
+};
+
 enum class JumpFlag : uint8_t {
 	JUMP = 1 << 0,
 	CALL = 1 << 1,
@@ -91,7 +96,7 @@ struct UiCtxParams {
 	const std::string& workFilename;
 	const Content& content;
 	const MetaData& meta;
-	ZyanU64 ra {};
+	const ZyanU64 startRefAddress {};
 };
 
 #if ENABLE_TUI

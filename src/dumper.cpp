@@ -22,11 +22,11 @@ void makeLabel(const MetaData::Labels& labels, char buffer[64], ZyanU64 ra, uint
 	if (const auto itf = labels.find(ra); itf != labels.end()) {
 		strncpy(buffer, itf->second.c_str(), 64);
 	} else if (flags == uint8_t(JumpFlag::CALL)) {
-		snprintf(buffer, 64, "C_%04" PRIX64, ra);
+		snprintf(buffer, 64, "L_%04" PRIX64, ra);
 	} else if (flags == uint8_t(JumpFlag::JUMP)) {
-		snprintf(buffer, 64, "J_%04" PRIX64, ra);
+		snprintf(buffer, 64, "L_%04" PRIX64, ra);
 	} else {
-		snprintf(buffer, 64, "D_%04" PRIX64, ra);
+		snprintf(buffer, 64, "L_%04" PRIX64, ra);
 	}
 }
 
@@ -140,9 +140,16 @@ std::string Dumper::getLabel(const MetaData& md, const ZyanU64 address) const
 	const auto itf = existingLabels.find(address);
 	if (itf == existingLabels.end())
 		return {};
+#if 0
 	if (const auto itl = md.labels.find(address); itl != md.labels.end())
 		return itl->second;
-	return Fmt<32>("D_%04X", address);
+	return Fmt<32>("L_%04X", address);
+#else
+	char buffer[64];
+	auto itj = jumpLabels.find(address);
+	makeLabel(md.labels, buffer, address, itj != jumpLabels.end() ? itj->second : uint8_t(JumpFlag::DATA));
+	return buffer;
+#endif
 }
 
 void Dumper::makeReplaces(const Ctx& ctx, const ZydisDisassembledInstruction& instruction, std::vector<std::string>& tokens) const
