@@ -3,7 +3,10 @@
 
 #if ENABLE_GUI
 
+#include <regex>
+
 #include <boost/algorithm/string.hpp>
+#include <boost/lexical_cast.hpp>
 
 #include <raylib.h>
 
@@ -15,12 +18,48 @@ struct Dim {
 	int rows {};
 };
 
+template <int SZ, int BPP>
+struct Sprite {
+	static constexpr size_t bits = SZ * SZ * BPP;
+	static constexpr size_t bytes = bits / 8;
+	static_assert(bits % 8 == 0);
+	Texture tex {};
+	bool valid {};
+	void init()
+	{
+		TraceLog(LOG_INFO, "Length: %d", bytes);
+		Image img = GenImageColor(SZ, SZ, WHITE);
+		tex = LoadTextureFromImage(img);
+		UnloadImage(img);
+	}
+};
+
 struct Assets {
 	Font fnt {};
 	float sz { 22.0f };
 	float fwidth {};
-	Texture tex[2 * 3] {};
+	std::tuple<
+		Sprite<8, 2>,
+		Sprite<8, 4>,
+		Sprite<8, 8>,
+		Sprite<16, 2>,
+		Sprite<16, 4>,
+		Sprite<16, 8>>
+		sprites {};
 };
+
+template <typename F, typename T, size_t... I>
+void ForEachI(T& tuple, F&& f, std::integer_sequence<size_t, I...>)
+{
+	int tmp[] = { (f(std::get<I>(tuple)), 0)... };
+	(void)tmp;
+}
+
+template <typename F, typename... T>
+void ForEach(std::tuple<T...>& tuple, F&& f)
+{
+	ForEachI(tuple, std::move(f), std::make_index_sequence<sizeof...(T)> {});
+}
 
 template <typename... T>
 int GuiPrintf(Assets& asst, Dim, int x, int y, Color c, const char* fmt, T... args)
@@ -105,7 +144,7 @@ void GuiMainDrawLine(UiCtx& ctx, Assets& asst, Dim d, int y, int icode)
 	if (o.label.empty()) {
 		GuiPrintf(asst, d, xLabel, y, WHITE, "%04X", o.ra);
 	} else {
-		GuiPrintf(asst, d, xLabel, y, MAGENTA, "%-8.8s: ", o.label.c_str());
+		GuiPrintf(asst, d, xLabel, y, MAGENTA, "%-16.16s: ", o.label.c_str());
 	}
 
 	const int sz = GuiPrintf(asst, d, xCode, y, tcol, "%s", o.asmc.c_str());
@@ -145,8 +184,13 @@ void GuiMainDraw(UiCtx& ctx, Assets& asst, Dim d, int reserved, const std::array
 		GuiPrintf(asst, d, 0, count - 1, WHITE, "> %s", ctx.line.c_str());
 	}
 
-	for (int i = 0; i < 6; ++i) {
-		DrawTexture(asst.tex[i], d.w - 32, 100 + 32 * i, WHITE);
+	{
+		int i {};
+		ForEach(asst.sprites, [&](auto& sp) {
+			if (sp.valid) {
+				DrawTexture(sp.tex, d.w - 32, 100 + 32 * i++, WHITE);
+			}
+		});
 	}
 }
 
@@ -158,19 +202,20 @@ void HandleInputs(const UiCtxParams&, UiCtx& ctx, const std::map<Key, Action>& a
 			ctx.state = UiState::Edit;
 		} else {
 			std::optional<Action> action {};
-			const bool shiftDown = IsKeyDown(KEY_LEFT_SHIFT);
+			const bool shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
 			for (const auto& [key, act] : actionMap) {
-				if (key.second != shiftDown)
-					continue;
-				if (IsKeyPressed(key.first) || IsKeyPressedRepeat(key.first)) {
-					action = act;
-					break;
+				if (key.second == shiftDown) {
+					if (IsKeyPressed(key.first) || IsKeyPressedRepeat(key.first)) {
+						action = act;
+						break;
+					}
 				}
 			}
 			if (action) {
 				if (!BaseAction(ctx, *action, rh)) {
 					for (const auto& [ak, fn] : ctx.actions) {
 						if (*action == ak) {
+							TraceLog(LOG_INFO, "action: %d (SHIFT: %s)", int(ak), shiftDown ? "1" : "0");
 							ctx.as.add(fn, ctx);
 							break;
 						}
@@ -225,11 +270,37 @@ void Gui(const UiCtxParams& params)
 	asst.fnt = LoadFontEx("ProggyClean.ttf", 22, nullptr, 0);
 	asst.fwidth = MeasureTextEx(asst.fnt, "w", 22, 0).x;
 
-	CheckRecompile(ctx);
-	for (const auto& line : ctx.nasmErrors) {
-		TraceLog(LOG_INFO, "%s", line.c_str());
+	const std::regex re(R"([a-z\.]+:(\d+): error:.*)");
+
+	while (ctx.dirty) {
+		CheckRecompile(ctx);
+		for (const auto& l : ctx.nasmErrors) {
+			TraceLog(LOG_INFO, "%s", l.c_str());
+			std::smatch m;
+			if (std::regex_match(l, m, re)) {
+				try {
+					const auto e = boost::lexical_cast<int>(m[1].str());
+					auto raa = ctx.l[e - 2].ra;
+					auto rab = raa - ctx.refAddress;
+					printf("Err: %s -> '%d' %lx\n", l.c_str(), e, raa);
+					const std::pair<size_t, size_t> pos { rab, 0 };
+					auto its = std::lower_bound(ctx.meta.skips.begin(), ctx.meta.skips.end(), pos);
+					ctx.meta.skips.insert(its, { rab, 1 });
+					ctx.dirty = true;
+				} catch (...) {
+				}
+				break;
+			} else {
+				printf("Ok: %s\n", l.c_str());
+			}
+		}
 	}
 
+	ForEach(asst.sprites, [](auto& sp) {
+		sp.init();
+	});
+
+	/*
 	for (int i = 0; i < 2; ++i) {
 		const auto sz = 8 * (1 + i);
 		Image img = GenImageColor(sz, sz, WHITE);
@@ -238,6 +309,7 @@ void Gui(const UiCtxParams& params)
 		}
 		UnloadImage(img);
 	}
+	*/
 
 	auto GetKeyLabel = [](Key key) -> std::string {
 		if (key.first >= KEY_A && key.first <= KEY_Z) {
@@ -288,6 +360,15 @@ void Gui(const UiCtxParams& params)
 			const auto* current = ctx.loc.s < ctx.l.size() ? &ctx.l[ctx.loc.s] : nullptr;
 			if (tokens[0] == "q") {
 				stop = true;
+			} else if (tokens[0] == "r") {
+				if (tokens.size() == 2) {
+					try {
+						auto nv = boost::lexical_cast<unsigned int>(tokens[1]);
+						TraceLog(LOG_INFO, "Changing ref address to %d", nv);
+						ChangeRefAddress(ctx, nv);
+					} catch (...) {
+					}
+				}
 			} else if (tokens[0] == "l") {
 				if (current && tokens.size() == 2) {
 					std::optional<std::string> oldLabel {};
@@ -306,7 +387,8 @@ void Gui(const UiCtxParams& params)
 							}
 						}
 						ctx.dirty = true;
-					}, ctx);
+					},
+						ctx);
 				}
 			}
 		}

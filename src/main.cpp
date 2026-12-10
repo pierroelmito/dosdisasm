@@ -261,6 +261,7 @@ int main(int ac, char** av)
 
 	const ZyanU64 ra = 0x100;
 	//const ZyanU64 ra = 0x0;
+	//const ZyanU64 ra = 0x1000;
 
 	// run main loop
 #if ENABLE_TUI

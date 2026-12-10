@@ -103,6 +103,7 @@ bool CheckRecompile(UiCtx& ctx);
 std::optional<size_t> GetNearestSkipIndex(UiCtx& ctx, ZyanU64 ra);
 std::optional<size_t> GetSkipIndex(UiCtx& ctx, ZyanU64 ra);
 std::optional<size_t> GetCurrentSkipIndex(UiCtx& ctx);
+void ChangeRefAddress(UiCtx& ctx, ZyanU64 ra);
 
 std::string SetActions(UiCtx& ctx, const Item* current);
 bool BaseAction(UiCtx& ctx, Action a, size_t rh);

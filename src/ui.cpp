@@ -2,7 +2,6 @@
 #include "ui.hpp"
 
 #include <chrono>
-#include <regex>
 
 #include <boost/asio.hpp>
 #include <boost/asio/streambuf.hpp>
@@ -175,6 +174,12 @@ std::optional<size_t> GetCurrentSkipIndex(UiCtx& ctx)
 	if (!current)
 		return std::nullopt;
 	return GetSkipIndex(ctx, current->ra);
+}
+
+void ChangeRefAddress(UiCtx& ctx, ZyanU64 ra)
+{
+	ctx.refAddress = ra;
+	ctx.dirty = true;
 }
 
 void SkipShrink(UiCtx& ctx, size_t i)
